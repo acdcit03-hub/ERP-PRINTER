@@ -210,6 +210,12 @@ async function printImageWithDotNet(filePath, printerName, settings) {
   const safeFile = String(filePath).replace(/'/g, "''");
   const safePrinter = String(printerName).replace(/'/g, "''");
   const copies = Math.max(1, Number(settings.copies) || 1);
+  const landscape =
+    settings.orientation === 'landscape'
+      ? '$true'
+      : settings.orientation === 'portrait'
+        ? '$false'
+        : '$null';
 
   const script = `
 $ErrorActionPreference = 'Stop'
@@ -217,6 +223,7 @@ Add-Type -AssemblyName System.Drawing
 $printer = '${safePrinter}'
 $path = '${safeFile}'
 $copies = ${copies}
+$landscape = ${landscape}
 
 $installed = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $printer }
 if (-not $installed) { throw "Printer not found: $printer" }
@@ -227,6 +234,9 @@ try {
     $doc = New-Object System.Drawing.Printing.PrintDocument
     $doc.PrinterSettings.PrinterName = $printer
     if (-not $doc.PrinterSettings.IsValid) { throw "Invalid printer: $printer" }
+    if ($null -ne $landscape) {
+      $doc.DefaultPageSettings.Landscape = $landscape
+    }
     $doc.DocumentName = [IO.Path]::GetFileName($path)
     $script:done = $false
     $script:printError = $null
