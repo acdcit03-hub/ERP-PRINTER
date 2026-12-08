@@ -82,7 +82,13 @@ export default function createAggregateController(peerStore, relay, jobQueue) {
         })
       );
 
-      res.json({ hosts, printers });
+      res.json({
+        hosts,
+        printers,
+        defaultAgentAddress: peerStore.defaultAgentHost
+          ? `${peerStore.defaultAgentHost}:${peerStore.defaultAgentPort}`
+          : '',
+      });
     },
 
     async allOrders(req, res) {

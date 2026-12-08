@@ -1,7 +1,28 @@
+# Dependencies
 node_modules/
-peers.json
+frontend/node_modules/
+backend/node_modules/
+
+# Env (keep *.example)
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+frontend/.env.local
+
+# Runtime / uploads
+backend/peers.json
 *.log
 .DS_Store
-.env
 uploads/
 temp/
+
+# Next.js
+frontend/.next/
+frontend/out/
+
+# Misc
+.vercel
+*.tsbuildinfo
+next-env.d.ts

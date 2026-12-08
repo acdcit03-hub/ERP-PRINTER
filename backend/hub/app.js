@@ -1,10 +1,6 @@
-import path from 'path';
-import { fileURLToPath } from 'url';
 import express from 'express';
 import { createAuthMiddleware } from '../shared/utils/auth.js';
 import createHubRouter from './routes/api.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function corsMiddleware(req, res, next) {
   const configured = String(process.env.ERP_CORS_ORIGINS || '*')
@@ -29,21 +25,24 @@ function corsMiddleware(req, res, next) {
   next();
 }
 
+/** Hub is API-only — UI lives in frontend/ (Next.js) */
 export default function createHubApp({ config, controllers }) {
   const app = express();
-  const frontendDir = path.join(__dirname, '..', '..', 'frontend');
 
   app.disable('x-powered-by');
   app.use(corsMiddleware);
   app.use(express.json({ limit: '1mb' }));
-  app.use(express.static(frontendDir));
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true, role: 'hub' });
   });
 
   app.get('/', (_req, res) => {
-    res.sendFile(path.join(frontendDir, 'index.html'));
+    res.json({
+      ok: true,
+      service: 'erp-printer-hub',
+      hint: 'Use the Next.js frontend; API under /api',
+    });
   });
 
   app.use('/api', createAuthMiddleware(config.pin), createHubRouter(controllers));

@@ -28,7 +28,8 @@ export default function createRelayController({ peerStore, relay, jobQueue }) {
         const peer = resolvePeer(req.body, req.query);
         if (!peer) {
           return res.status(404).json({
-            error: 'Unknown agent — add this PC in Hub peers first (e.g. 192.168.29.40:4001)',
+            error:
+              'Unknown agent — set PRINT_AGENT_HOST / PRINT_PEER_ID in Hub .env, or Add PC in dashboard',
           });
         }
 

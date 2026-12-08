@@ -1,0 +1,22 @@
+{
+  "name": "erp-printer-backend",
+  "version": "1.0.0",
+  "description": "Print Hub + Agent API (Node.js / Express)",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "hub": "node hub/index.js",
+    "agent": "node agent/index.js",
+    "dev": "node dev.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1"
+  },
+  "license": "MIT"
+}

@@ -1,6 +1,9 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { hostnameDefault } from '../shared/utils/auth.js';
 import { uploadDir } from '../shared/utils/files.js';
+import { envString, envNumber } from '../shared/utils/envConfig.js';
 import PrinterCache from './models/Printer.js';
 import OrderStore from './models/Order.js';
 import { discoverPrinters } from './services/printerDiscovery.js';
@@ -13,17 +16,18 @@ import createPrintController from './controllers/printController.js';
 import createOrderController from './controllers/orderController.js';
 import createAgentApp from './app.js';
 
-dotenv.config();
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.join(__dirname, '..', '.env') });
 
 const config = {
-  port: Number(process.env.PRINT_PORT || 8001),
-  name: process.env.PRINT_NAME || hostnameDefault(),
-  pin: process.env.PRINT_PIN || '',
-  sumatraPath: process.env.SUMATRA_PATH || 'SumatraPDF.exe',
-  hubUrl: String(process.env.PRINT_HUB_URL || '').trim(),
-  hubPin: process.env.PRINT_HUB_PIN || process.env.PRINT_PIN || '',
-  peerId: process.env.PRINT_PEER_ID || 'office-pc',
-  agentHost: process.env.PRINT_AGENT_HOST || getLanIpv4() || '192.168.29.40',
+  port: envNumber('PRINT_AGENT_PORT', 8001),
+  name: envString('PRINT_NAME', hostnameDefault()),
+  pin: envString('PRINT_PIN', ''),
+  sumatraPath: envString('SUMATRA_PATH', 'SumatraPDF.exe'),
+  hubUrl: envString('PRINT_HUB_URL', ''),
+  hubPin: envString('PRINT_HUB_PIN', envString('PRINT_PIN', '')),
+  peerId: envString('PRINT_PEER_ID', 'office-pc'),
+  agentHost: envString('PRINT_AGENT_HOST', '') || getLanIpv4() || '127.0.0.1',
 };
 
 const printerCache = new PrinterCache();

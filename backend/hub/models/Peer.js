@@ -5,33 +5,37 @@ import { normalizeAgentAddress } from '../../shared/utils/network.js';
 
 /**
  * Peer store persisted to peers.json
+ * Default peer is synced from .env (PRINT_AGENT_HOST, PRINT_PEER_ID, …).
  */
 export default class PeerStore {
-  constructor(filePath, defaultAgentPort = 8001, defaultAgentHost = '') {
+  constructor(filePath, defaults = {}) {
     this.filePath = filePath;
-    this.defaultAgentPort = defaultAgentPort;
-    this.defaultAgentHost = String(defaultAgentHost || '').trim();
+    this.defaultAgentPort = Number(defaults.agentPort || 8001);
+    this.defaultAgentHost = String(defaults.agentHost || '').trim();
+    this.defaultPeerId = String(defaults.peerId || 'office-pc').trim();
+    this.defaultPeerName = String(defaults.peerName || 'Office PC').trim();
+    this.defaultPeerPin = String(defaults.peerPin || '');
+    this.defaultPeerMode = String(defaults.peerMode || 'relay').trim() || 'relay';
     this.peers = [];
     this.load();
+    this.syncDefaultFromEnv();
   }
 
   load() {
     try {
       if (!fs.existsSync(this.filePath)) {
-        this.peers = [this._localFallback()];
-        this.save();
+        this.peers = [];
         return;
       }
       const raw = fs.readFileSync(this.filePath, 'utf8');
       const data = JSON.parse(raw);
-      this.peers = Array.isArray(data) ? data : [];
-      if (this.peers.length === 0) {
-        this.peers = [this._localFallback()];
-        this.save();
+      if (Array.isArray(data)) {
+        this.peers = data;
+        return;
       }
+      this.peers = Array.isArray(data?.peers) ? data.peers : [];
     } catch {
-      this.peers = [this._localFallback()];
-      this.save();
+      this.peers = [];
     }
   }
 
@@ -41,16 +45,48 @@ export default class PeerStore {
     fs.writeFileSync(this.filePath, JSON.stringify(this.peers, null, 2), 'utf8');
   }
 
+  /** Build / refresh the configured office peer from env-backed defaults */
+  syncDefaultFromEnv() {
+    const host = this.defaultAgentHost;
+    if (!host) {
+      if (this.peers.length === 0) {
+        this.peers = [this._localFallback()];
+        this.save();
+      }
+      return;
+    }
+
+    const port = this.defaultAgentPort;
+    const id = this.defaultPeerId || 'office-pc';
+    const address = `${host}:${port}`;
+    const peer = {
+      id,
+      name: this.defaultPeerName || 'Office PC',
+      address,
+      url: `http://${host}:${port}`,
+      pin: this.defaultPeerPin || '',
+      mode: this.defaultPeerMode || 'relay',
+    };
+
+    const idx = this.peers.findIndex((p) => p.id === id);
+    if (idx >= 0) {
+      this.peers[idx] = { ...this.peers[idx], ...peer };
+    } else {
+      this.peers.unshift(peer);
+    }
+    this.save();
+  }
+
   _localFallback() {
-    const host = this.defaultAgentHost || '192.168.29.40';
+    const host = this.defaultAgentHost || '127.0.0.1';
     const port = this.defaultAgentPort;
     return {
-      id: 'office-pc',
-      name: 'Office PC',
+      id: this.defaultPeerId || 'office-pc',
+      name: this.defaultPeerName || 'Office PC',
       address: `${host}:${port}`,
       url: `http://${host}:${port}`,
-      pin: '',
-      mode: 'relay',
+      pin: this.defaultPeerPin || '',
+      mode: this.defaultPeerMode || 'relay',
     };
   }
 
@@ -89,11 +125,11 @@ export default class PeerStore {
   }
 
   remove(id) {
-    const before = this.peers.length;
-    this.peers = this.peers.filter((p) => p.id !== id);
-    if (this.peers.length === before) {
+    const peer = this.findById(id);
+    if (!peer) {
       return false;
     }
+    this.peers = this.peers.filter((p) => p.id !== id);
     this.save();
     return true;
   }
