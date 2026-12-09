@@ -15,13 +15,16 @@ function createPdf(pageCount) {
     ...Array.from(
       { length: pageCount },
       (_, index) =>
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents ${
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents ${
           pageCount + index + 3
         } 0 R >>`
     ),
     ...Array.from(
       { length: pageCount },
-      () => '<< /Length 0 >>\nstream\n\nendstream'
+      () => {
+        const content = 'BT /F1 18 Tf 50 700 Td (PDF text sample 123) Tj ET';
+        return `<< /Length ${Buffer.byteLength(content, 'binary')} >>\nstream\n${content}\nendstream`;
+      }
     ),
   ];
 
@@ -62,9 +65,19 @@ test('renders selected PDF pages to PNG files without an external PDF reader', a
   try {
     const files = await renderPdfToPngFiles(pdfPath, { range: '1,3' }, outputDir);
     assert.equal(files.length, 2);
+    const canvasModule = await import('@napi-rs/canvas');
     for (const file of files) {
       const png = await fs.readFile(file);
       assert.deepEqual(png.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      const image = await canvasModule.loadImage(file);
+      const canvas = canvasModule.createCanvas(image.width, image.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, image.width, image.height).data;
+      assert.ok(
+        pixels.some((channel, index) => index % 4 === 0 && channel < 240),
+        'rendered PDF page should contain visible text'
+      );
     }
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });

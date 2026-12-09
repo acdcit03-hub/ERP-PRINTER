@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
 const RENDER_SCALE = 2;
 const MAX_PAGE_PIXELS = 40_000_000;
@@ -41,8 +42,12 @@ export async function renderPdfToPngFiles(filePath, settings, outputDir) {
   const data = new Uint8Array(await fs.readFile(filePath));
   const loadingTask = getDocument({
     data,
-    disableFontFace: true,
+    disableFontFace: false,
     isEvalSupported: false,
+    standardFontDataUrl: path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../node_modules/pdfjs-dist/standard_fonts/'
+    ),
     useSystemFonts: true,
   });
   const document = await loadingTask.promise;
