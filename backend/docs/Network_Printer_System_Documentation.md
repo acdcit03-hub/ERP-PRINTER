@@ -82,8 +82,9 @@ ERP-PRINTER/
 
 - Node.js **20 or newer**
 - Windows: PowerShell and installed printer drivers
-- Windows PDF printing: **SumatraPDF is strongly recommended**
-  - Set `SUMATRA_PATH` if not installed in a default location
+- Windows PDF printing: bundled PDF.js renderer with Windows printer APIs
+  - SumatraPDF is optional and may provide higher-fidelity PDF output
+  - Set `SUMATRA_PATH` to use a non-default SumatraPDF installation
 - Windows image printing: uses .NET `System.Drawing` to the selected printer
 - Linux/macOS: CUPS (`lp`, `lpstat`)
 - Hub and Agent PCs must communicate on the office LAN
@@ -328,11 +329,11 @@ must be able to handle the file.
 
 **Windows**
 
-- **PDF:** SumatraPDF (`-print-to`) → Adobe `/t` → Foxit `/t` → PrintTo verb
+- **PDF:** SumatraPDF (`-print-to`) → bundled PDF.js renderer and Windows printer APIs → Adobe `/t` → Foxit `/t` → PrintTo verb
 - **Images:** .NET `System.Drawing` to the **selected printer** → Sumatra → PrintTo
 - **Other types:** PrintTo verb to the selected printer
 - Temp upload files are kept briefly (~2 minutes) so print apps can read them
-- Install SumatraPDF on every Agent PC for reliable PDF printing
+- The bundled PDF.js renderer prints PDFs even when no external PDF reader is installed
 
 **Linux/macOS**
 
@@ -426,7 +427,7 @@ public internet.
 | No printers listed | Wrong peer address (use printer PC LAN IP, not Hub PC `127.0.0.1` unless same machine); Agent `/api/printers`; Windows printer list |
 | Brother/physical printer missing | Must be installed in Windows Printers on the **Agent** PC |
 | PIN failure | Peer PIN must match Agent `PRINT_PIN` |
-| PDF print fails | Install SumatraPDF on Agent PC; set `SUMATRA_PATH`; restart Agent |
+| PDF print fails | Check the built-in PDF renderer error and Windows printer driver/permissions; SumatraPDF is optional |
 | Image print goes to wrong device | Update Agent to latest print service (targets selected printer via System.Drawing / PrintTo) |
 | File type rejected | Check allowlist; prefer `pdf` / `png` / `jpg` |
 | File too large | Max 200 MiB |
@@ -446,7 +447,7 @@ Get-PrintJob -PrinterName "Canon LBP2900"
 - Agent history is memory-only (50 entries)
 - No central durable job database
 - Network scan assumes `/24`
-- PDF printing quality depends on SumatraPDF/Adobe/Foxit being installed
+- External PDF readers can provide higher-fidelity output; the bundled renderer rasterizes pages
 - Successful API response means the print subsystem accepted the job; it
   does not prove the physical printer finished
 
@@ -456,7 +457,7 @@ Get-PrintJob -PrinterName "Canon LBP2900"
 - [ ] Firewall limited to office LAN
 - [ ] Strong Hub and Agent PINs
 - [ ] Printer drivers installed on Agent PCs
-- [ ] SumatraPDF installed on Agent PCs for PDF
+- [ ] Test PDF output quality and settings on each Agent printer
 - [ ] Test each file type on each target printer
 - [ ] Decide if durable job history is required
 - [ ] Do not expose ports to the public internet

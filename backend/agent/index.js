@@ -6,7 +6,7 @@ import { uploadDir } from '../shared/utils/files.js';
 import { envString, envNumber } from '../shared/utils/envConfig.js';
 import PrinterCache from './models/Printer.js';
 import OrderStore from './models/Order.js';
-import { discoverPrinters } from './services/printerDiscovery.js';
+import { discoverPrinters, parseSharedPrinterHosts } from './services/printerDiscovery.js';
 import { startHubClient } from './services/hubClient.js';
 import { getLanIpv4 } from '../shared/utils/network.js';
 import createInfoController from './controllers/infoController.js';
@@ -28,6 +28,7 @@ const config = {
   hubPin: envString('PRINT_HUB_PIN', envString('PRINT_PIN', '')),
   peerId: envString('PRINT_PEER_ID', 'office-pc'),
   agentHost: envString('PRINT_AGENT_HOST', '') || getLanIpv4() || '127.0.0.1',
+  sharedPrinterHosts: parseSharedPrinterHosts(envString('PRINT_SHARED_HOSTS', '')),
 };
 
 const printerCache = new PrinterCache();
@@ -36,8 +37,8 @@ const uploads = uploadDir('printer_app_uploads');
 
 async function refreshPrinters() {
   try {
-    const printers = await discoverPrinters();
-    printerCache.set(printers, null);
+    const result = await discoverPrinters(process.platform, config.sharedPrinterHosts);
+    printerCache.set(result.printers, result.error);
   } catch (err) {
     printerCache.set(printerCache.list().printers, err.message || 'Discovery failed');
     console.error('Printer discovery error:', err.message);

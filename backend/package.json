@@ -8,15 +8,18 @@
     "start": "node index.js",
     "hub": "node hub/index.js",
     "agent": "node agent/index.js",
-    "dev": "node dev.js"
+    "dev": "node dev.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^0.1.68",
     "dotenv": "^16.6.1",
     "express": "^4.21.2",
-    "multer": "^1.4.5-lts.1"
+    "multer": "^1.4.5-lts.1",
+    "pdfjs-dist": "^4.10.38"
   },
   "license": "MIT"
 }

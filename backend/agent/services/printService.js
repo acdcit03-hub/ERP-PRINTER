@@ -4,6 +4,7 @@ import os from 'os';
 import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import { getExtension } from '../../shared/utils/files.js';
+import { renderPdfToPngFiles } from './pdfRenderer.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -274,6 +275,115 @@ Write-Output 'OK'
   };
 }
 
+async function printPdfWithDotNet(filePath, printerName, settings) {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'erp-printer-pdf-'));
+  try {
+    const pageFiles = await renderPdfToPngFiles(filePath, settings, tempDir);
+    if (!pageFiles.length) throw new Error('PDF has no pages to print');
+
+    const config = Buffer.from(
+      JSON.stringify({
+        printerName,
+        pageFiles,
+        copies: settings.copies,
+        color: settings.color,
+        duplex: settings.duplex,
+        orientation: settings.orientation,
+        paper: settings.paper,
+        collate: settings.collate,
+      }),
+      'utf8'
+    ).toString('base64');
+    const script = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$configJson = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${config}'))
+$config = ConvertFrom-Json -InputObject $configJson
+$script:pageFiles = @($config.pageFiles)
+$script:pageIndex = 0
+$script:printError = $null
+
+$doc = New-Object System.Drawing.Printing.PrintDocument
+$doc.PrinterSettings.PrinterName = [string]$config.printerName
+if (-not $doc.PrinterSettings.IsValid) { throw "Invalid printer: $($config.printerName)" }
+$doc.PrinterSettings.Copies = [System.Int16]$config.copies
+$doc.PrinterSettings.Collate = [bool]$config.collate
+$doc.DefaultPageSettings.Color = ([string]$config.color -ne 'mono')
+
+if ([string]$config.duplex -ne 'one') {
+  if (-not $doc.PrinterSettings.CanDuplex) { throw 'Selected printer does not support duplex printing' }
+  if ([string]$config.duplex -eq 'long') {
+    $doc.PrinterSettings.Duplex = [System.Drawing.Printing.Duplex]::Vertical
+  } else {
+    $doc.PrinterSettings.Duplex = [System.Drawing.Printing.Duplex]::Horizontal
+  }
+}
+
+if ([string]$config.paper) {
+  $paperSize = $doc.PrinterSettings.PaperSizes |
+    Where-Object { $_.PaperName -ieq [string]$config.paper } |
+    Select-Object -First 1
+  if (-not $paperSize) { throw "Paper size not supported by printer: $($config.paper)" }
+  $doc.DefaultPageSettings.PaperSize = $paperSize
+}
+
+$doc.DocumentName = [IO.Path]::GetFileName('${String(filePath).replace(/'/g, "''")}')
+$doc.add_PrintPage({
+  param($sender, $e)
+  $image = $null
+  try {
+    $image = [System.Drawing.Image]::FromFile($script:pageFiles[$script:pageIndex])
+    if ([string]$config.orientation -eq 'auto') {
+      $e.PageSettings.Landscape = $image.Width -gt $image.Height
+    } else {
+      $e.PageSettings.Landscape = [string]$config.orientation -eq 'landscape'
+    }
+
+    $bounds = $e.MarginBounds
+    $scale = [Math]::Min($bounds.Width / $image.Width, $bounds.Height / $image.Height)
+    $width = [int][Math]::Round($image.Width * $scale)
+    $height = [int][Math]::Round($image.Height * $scale)
+    $x = $bounds.Left + [int](($bounds.Width - $width) / 2)
+    $y = $bounds.Top + [int](($bounds.Height - $height) / 2)
+    $e.Graphics.DrawImage($image, $x, $y, $width, $height)
+  } catch {
+    $script:printError = $_.Exception.Message
+    $e.HasMorePages = $false
+  } finally {
+    if ($image) { $image.Dispose() }
+  }
+
+  $script:pageIndex++
+  if ($script:pageIndex -lt $script:pageFiles.Count -and -not $script:printError) {
+    $e.HasMorePages = $true
+  } else {
+    $e.HasMorePages = $false
+  }
+})
+
+try {
+  $doc.Print()
+  if ($script:printError) { throw $script:printError }
+} finally {
+  $doc.Dispose()
+}
+Write-Output 'OK'
+`;
+    await runPowerShell(script, 600000);
+    return {
+      success: true,
+      message: `Submitted ${pageFiles.length} PDF page(s) via built-in PDF renderer`,
+      jobId: null,
+    };
+  } finally {
+    try {
+      await fs.promises.rm(tempDir, { recursive: true, force: true });
+    } catch (err) {
+      console.warn('Failed to clean up rendered PDF pages:', err.message);
+    }
+  }
+}
+
 async function printWithPrintToVerb(filePath, printerName) {
   const safeFile = String(filePath).replace(/'/g, "''");
   const safePrinter = String(printerName).replace(/'/g, "''");
@@ -292,6 +402,13 @@ async function printPdf(filePath, printerName, settings, sumatraPath) {
   } catch (err) {
     errors.push(`SumatraPDF: ${err.message}`);
     console.warn('SumatraPDF print failed:', err.message);
+  }
+
+  try {
+    return await printPdfWithDotNet(filePath, printerName, settings);
+  } catch (err) {
+    errors.push(`Built-in PDF renderer: ${err.message}`);
+    console.warn('Built-in PDF renderer failed:', err.message);
   }
 
   try {
@@ -316,7 +433,7 @@ async function printPdf(filePath, printerName, settings, sumatraPath) {
   }
 
   throw new Error(
-    'PDF print failed. On the printer PC install SumatraPDF, then restart Agent. ' +
+    'PDF print failed. Install SumatraPDF or check the built-in PDF renderer error. ' +
       'https://www.sumatrapdfreader.org/download-free-pdf-viewer | ' +
       errors.join(' | ')
   );
