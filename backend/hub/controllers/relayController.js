@@ -1,16 +1,16 @@
 import fs from 'fs';
 
 export default function createRelayController({ peerStore, relay, jobQueue }) {
-  function resolvePeer(body = {}, query = {}) {
+  async function resolvePeer(body = {}, query = {}) {
     const peerId = String(body.peerId || body.id || query.peerId || query.id || '').trim();
     if (peerId) {
-      const byId = peerStore.findById(peerId);
-      if (byId) return byId;
+      const byId = await peerStore.findById(peerId);
+      if (byId?.enabled) return byId;
     }
 
     const address = String(body.address || query.address || '').trim().toLowerCase();
     if (address) {
-      const peers = peerStore.list();
+      const peers = await peerStore.list();
       const match = peers.find((p) => {
         const addr = String(p.address || '').toLowerCase();
         const url = String(p.url || '').toLowerCase();
@@ -23,13 +23,12 @@ export default function createRelayController({ peerStore, relay, jobQueue }) {
   }
 
   return {
-    heartbeat(req, res) {
+    async heartbeat(req, res) {
       try {
-        const peer = resolvePeer(req.body, req.query);
+        const peer = await resolvePeer(req.body, req.query);
         if (!peer) {
           return res.status(404).json({
-            error:
-              'Unknown agent — set PRINT_AGENT_HOST / PRINT_PEER_ID in Hub .env, or Add PC in dashboard',
+            error: 'Unknown or disabled Agent — register and enable it in the dashboard',
           });
         }
 
@@ -52,9 +51,22 @@ export default function createRelayController({ peerStore, relay, jobQueue }) {
       }
     },
 
-    nextJob(req, res) {
+    async config(req, res) {
       try {
-        const peer = resolvePeer(req.body, req.query);
+        const peer = await resolvePeer({}, req.query);
+        if (!peer) return res.status(404).json({ error: 'Unknown or disabled Agent' });
+        const sharedPrinterHosts = await peerStore.listSharedPrinterHosts(true);
+        return res.json({
+          sharedPrinterHosts: sharedPrinterHosts.map((entry) => entry.host),
+        });
+      } catch (err) {
+        return res.status(500).json({ error: err.message || 'Failed to load Agent config' });
+      }
+    },
+
+    async nextJob(req, res) {
+      try {
+        const peer = await resolvePeer(req.body, req.query);
         if (!peer) {
           return res.status(404).json({ error: 'Unknown agent' });
         }

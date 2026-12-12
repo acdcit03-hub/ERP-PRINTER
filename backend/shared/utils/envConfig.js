@@ -1,6 +1,4 @@
-/**
- * Shared env helpers — all office IP / peer settings come from .env (or Render env).
- */
+/** Shared environment parsing helpers. */
 
 export function envString(key, fallback = '') {
   const v = process.env[key];
@@ -21,24 +19,3 @@ export function envBool(key, fallback = false) {
 }
 
 /** Default office Agent peer driven by .env */
-export function officePeerFromEnv(overrides = {}) {
-  const host = envString('PRINT_AGENT_HOST', overrides.host || '');
-  const port = envNumber('PRINT_AGENT_PORT', overrides.port || 8001);
-  const id = envString('PRINT_PEER_ID', overrides.id || 'office-pc');
-  const name = envString('PRINT_PEER_NAME', overrides.name || 'Office PC');
-  const pin = envString('PRINT_PEER_PIN', envString('PRINT_PIN', ''));
-  const mode = envString('PRINT_PEER_MODE', 'relay');
-
-  if (!host) return null;
-
-  return {
-    id,
-    name,
-    address: `${host}:${port}`,
-    url: `http://${host}:${port}`,
-    pin,
-    mode,
-    host,
-    port,
-  };
-}

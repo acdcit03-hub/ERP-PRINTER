@@ -7,7 +7,7 @@ import {
   parsePrintSettings,
   settingsSummary,
 } from '../../shared/utils/files.js';
-import { submitPrint } from '../services/printService.js';
+import { submitPrintAndWait } from '../services/printCompletion.js';
 import OrderStore from '../models/Order.js';
 
 export default function createPrintController({ printerCache, orderStore, uploadDir, sumatraPath }) {
@@ -62,7 +62,7 @@ export default function createPrintController({ printerCache, orderStore, upload
           throw new Error('Empty file body');
         }
 
-        const result = await submitPrint(tmpPath, printer, settings, { sumatraPath });
+        const result = await submitPrintAndWait(tmpPath, printer, settings, { sumatraPath });
         const entry = OrderStore.createEntry({
           filename: originalName,
           printer,

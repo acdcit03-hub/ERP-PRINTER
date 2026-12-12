@@ -27,17 +27,17 @@ const config = {
   hubUrl: envString('PRINT_HUB_URL', ''),
   hubPin: envString('PRINT_HUB_PIN', envString('PRINT_PIN', '')),
   peerId: envString('PRINT_PEER_ID', 'office-pc'),
-  agentHost: envString('PRINT_AGENT_HOST', '') || getLanIpv4() || '127.0.0.1',
-  sharedPrinterHosts: parseSharedPrinterHosts(envString('PRINT_SHARED_HOSTS', '')),
+  agentHost: getLanIpv4() || '127.0.0.1',
 };
 
 const printerCache = new PrinterCache();
 const orderStore = new OrderStore();
 const uploads = uploadDir('printer_app_uploads');
+let sharedPrinterHosts = [];
 
 async function refreshPrinters() {
   try {
-    const result = await discoverPrinters(process.platform, config.sharedPrinterHosts);
+    const result = await discoverPrinters(process.platform, sharedPrinterHosts);
     printerCache.set(result.printers, result.error);
   } catch (err) {
     printerCache.set(printerCache.list().printers, err.message || 'Discovery failed');
@@ -82,6 +82,13 @@ async function start() {
         orderStore,
         uploadDir: uploads,
         sumatraPath: config.sumatraPath,
+        onSharedPrinterHosts: async (hosts) => {
+          const nextHosts = parseSharedPrinterHosts(hosts.join(','));
+          if (nextHosts.join(',') === sharedPrinterHosts.join(',')) return;
+          sharedPrinterHosts = nextHosts;
+          await refreshPrinters();
+          console.log(`Shared printer hosts updated (${sharedPrinterHosts.length} enabled)`);
+        },
       });
     } else {
       console.log('PRINT_HUB_URL not set — LAN-only mode (no Render relay)');

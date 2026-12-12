@@ -26,9 +26,16 @@ export default function createHubRouter(controllers) {
 
   router.post('/peers/add', peers.add);
   router.post('/peers/remove', peers.remove);
+  router.get('/peers', peers.list);
+  router.post('/peers/update', peers.update);
+  router.get('/shared-printer-hosts', peers.listSharedPrinterHosts);
+  router.post('/shared-printer-hosts/add', peers.addSharedPrinterHost);
+  router.post('/shared-printer-hosts/update', peers.updateSharedPrinterHost);
+  router.post('/shared-printer-hosts/remove', peers.removeSharedPrinterHost);
 
   // Agent → Hub relay (office PC dials out to Render)
   router.post('/agent/heartbeat', (req, res) => relay.heartbeat(req, res));
+  router.get('/agent/config', (req, res) => relay.config(req, res));
   router.get('/agent/jobs/next', (req, res) => relay.nextJob(req, res));
   router.get('/agent/jobs/:jobId/file', (req, res) => relay.downloadJob(req, res));
   router.post('/agent/jobs/:jobId/complete', (req, res) => relay.completeJob(req, res));

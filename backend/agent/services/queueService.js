@@ -45,27 +45,38 @@ Get-PrintJob -PrinterName '${safe}' | ForEach-Object {
 }
 
 async function listCupsJobs(printerName) {
-  const { stdout } = await execFileAsync('lpstat', ['-o', printerName], {
-    maxBuffer: 2 * 1024 * 1024,
-  }).catch(() => ({ stdout: '' }));
+  const [active, completed] = await Promise.all([
+    execFileAsync('lpstat', ['-o', printerName], {
+      maxBuffer: 2 * 1024 * 1024,
+    }).catch(() => ({ stdout: '' })),
+    execFileAsync('lpstat', ['-W', 'completed', '-o', printerName], {
+      maxBuffer: 2 * 1024 * 1024,
+    }).catch(() => ({ stdout: '' })),
+  ]);
+  const jobs = new Map();
 
-  const jobs = [];
-  for (const line of stdout.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const parts = trimmed.split(/\s+/);
-    const idPart = parts[0] || '';
-    const idMatch = idPart.match(/-(\d+)$/);
-    jobs.push({
-      id: idMatch ? idMatch[1] : idPart,
-      document: idPart,
-      status: 'queued',
-      pages: null,
-      size: parts[2] ? Number(parts[2]) || null : null,
-      submitted: parts.slice(3).join(' ') || null,
-    });
+  for (const [stdout, status] of [
+    [active.stdout, 'queued'],
+    [completed.stdout, 'Completed'],
+  ]) {
+    for (const line of stdout.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parts = trimmed.split(/\s+/);
+      const idPart = parts[0] || '';
+      const idMatch = idPart.match(/-(\d+)$/);
+      const id = idMatch ? idMatch[1] : idPart;
+      jobs.set(id, {
+        id,
+        document: idPart,
+        status,
+        pages: null,
+        size: parts[2] ? Number(parts[2]) || null : null,
+        submitted: parts.slice(3).join(' ') || null,
+      });
+    }
   }
-  return jobs;
+  return [...jobs.values()];
 }
 
 export async function listJobs(printerName, platform = process.platform) {

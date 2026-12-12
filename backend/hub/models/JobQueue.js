@@ -13,8 +13,8 @@ export default class JobQueue {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
 
-  enqueue({ peerId, printer, filename, body, query }) {
-    const id = crypto.randomBytes(12).toString('hex');
+  enqueue({ id: requestedId, peerId, printer, filename, body, query }) {
+    const id = String(requestedId || crypto.randomBytes(12).toString('hex'));
     const safeName = path.basename(filename || 'document.bin').replace(/[^\w.\-()+ ]+/g, '_');
     const filePath = path.join(this.uploadDir, `${id}_${safeName}`);
     fs.writeFileSync(filePath, body);
@@ -68,7 +68,7 @@ export default class JobQueue {
     return job;
   }
 
-  waitFor(jobId, timeoutMs = 180_000) {
+  waitFor(jobId, timeoutMs = 35 * 60 * 1000) {
     const job = this.get(jobId);
     if (!job) return Promise.reject(new Error('Job not found'));
     if (job.status === 'done' || job.status === 'failed') {

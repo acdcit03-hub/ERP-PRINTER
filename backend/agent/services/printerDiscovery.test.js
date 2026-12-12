@@ -16,10 +16,10 @@ test('accepts an empty shared printer host list', () => {
 test('rejects paths and command-like input as shared printer hosts', () => {
   assert.throws(
     () => parseSharedPrinterHosts('\\\\OFFICE-PC\\Printer'),
-    /Invalid PRINT_SHARED_HOSTS/
+    /Invalid shared printer host/
   );
   assert.throws(
     () => parseSharedPrinterHosts('192.168.29.123; Get-Process'),
-    /Invalid PRINT_SHARED_HOSTS/
+    /Invalid shared printer host/
   );
 });

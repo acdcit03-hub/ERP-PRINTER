@@ -183,9 +183,17 @@ Dashboard: `http://localhost:4000` (or default `http://localhost:8000`)
 |----------|---------|---------|
 | `PRINT_PORT` | `8000` | Hub listen port |
 | `PRINT_AGENT_PORT` | `8001` | Default Agent port for scan/normalize |
+| `DATABASE_URL` | optional | Render PostgreSQL connection string; preferred on Render |
+| `DB_HOST` | local fallback | PostgreSQL server hostname |
+| `DB_PORT` | local fallback | PostgreSQL port (defaults to `5432`) |
+| `DB_NAME` | local fallback | PostgreSQL database name |
+| `DB_USER` | local fallback | PostgreSQL username |
+| `DB_PASSWORD` | local fallback | PostgreSQL password |
 | `PRINT_PIN` | empty | Optional Basic-auth PIN |
 
-Registered Agents are stored in project-root `peers.json`.
+Registered Agents and shared printer PCs are stored in PostgreSQL. Existing
+`peers.json` records are imported once when the corresponding database tables are empty.
+Each record has an `enabled` flag; disabled records are not queried or sent to Agents.
 
 Example office ports used in practice:
 
@@ -262,8 +270,12 @@ A peer is online only when both info and printers requests succeed.
 7. Hub forwards file to Agent `/api/print`
 8. Agent validates size, printer name, extension
 9. Agent writes temp file and submits to OS print stack
-10. Agent records order history (newest first) and returns result
+10. Agent waits for the printer queue to report completion before recording a successful order and responding
 11. Hub relays response; dashboard refreshes history
+
+The Agent reports an error instead of success if the job is cancelled, the
+queue reports an error, completion cannot be confirmed, or the 30-minute
+completion wait expires.
 
 ### Print request
 
@@ -348,7 +360,12 @@ GET /api/jobs?host=<peer-id>&printer=<printer-name>
 Agent:
 
 - Windows: `Get-PrintJob`
-- Linux/macOS: `lpstat -o`
+- Linux/macOS: `lpstat -o` plus completed CUPS jobs
+
+Print requests remain in progress until the submitted job is reported as
+printed/completed or disappears from the active queue after being observed.
+Queue completion is the strongest generic OS signal available; it cannot
+guarantee that every printer has physically ejected the paper.
 
 Cancel:
 
@@ -448,8 +465,8 @@ Get-PrintJob -PrinterName "Canon LBP2900"
 - No central durable job database
 - Network scan assumes `/24`
 - External PDF readers can provide higher-fidelity output; the bundled renderer rasterizes pages
-- Successful API response means the print subsystem accepted the job; it
-  does not prove the physical printer finished
+- Successful API responses wait for OS printer-queue completion; they still
+  cannot prove physical paper output when the printer does not report it
 
 ### Production checklist
 

@@ -37,6 +37,6 @@ export async function forwardPrint(peer, queryString, body, filename) {
       'X-Filename': filename || 'document.bin',
     }),
     body,
-    timeoutMs: 180000,
+    timeoutMs: 35 * 60 * 1000,
   });
 }

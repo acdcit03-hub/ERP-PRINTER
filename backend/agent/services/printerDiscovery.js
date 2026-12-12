@@ -21,7 +21,7 @@ export function parseSharedPrinterHosts(value = '') {
     /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*$/;
   const invalid = hosts.filter((host) => !hostnamePattern.test(host));
   if (invalid.length) {
-    throw new Error(`Invalid PRINT_SHARED_HOSTS value: ${invalid.join(', ')}`);
+    throw new Error(`Invalid shared printer host: ${invalid.join(', ')}`);
   }
 
   const uniqueHosts = new Map();

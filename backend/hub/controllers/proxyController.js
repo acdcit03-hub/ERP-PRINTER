@@ -2,11 +2,16 @@ import fs from 'fs';
 import * as proxyService from '../services/proxyService.js';
 import { safeBasename } from '../../shared/utils/files.js';
 
-function requirePeer(peerStore, hostId) {
-  const peer = peerStore.findById(String(hostId || ''));
+async function requirePeer(peerStore, hostId) {
+  const peer = await peerStore.findById(String(hostId || ''));
   if (!peer) {
     const err = new Error('Unknown host / peer id');
     err.status = 404;
+    throw err;
+  }
+  if (!peer.enabled) {
+    const err = new Error('Printer Agent is disabled');
+    err.status = 403;
     throw err;
   }
   return peer;
@@ -22,11 +27,11 @@ function buildAgentQuery(query, omitKeys = ['host']) {
   return params.toString();
 }
 
-export default function createProxyController(peerStore, relay, jobQueue) {
+export default function createProxyController(peerStore, relay, jobQueue, printJobStore) {
   return {
     async options(req, res) {
       try {
-        const peer = requirePeer(peerStore, req.query.host);
+        const peer = await requirePeer(peerStore, req.query.host);
         if (relay?.isOnline(peer.id)) {
           return res.json({
             duplex: true,
@@ -46,7 +51,7 @@ export default function createProxyController(peerStore, relay, jobQueue) {
 
     async jobs(req, res) {
       try {
-        const peer = requirePeer(peerStore, req.query.host);
+        const peer = await requirePeer(peerStore, req.query.host);
         if (relay?.isOnline(peer.id)) {
           return res.json({ jobs: [], mode: 'relay' });
         }
@@ -60,7 +65,7 @@ export default function createProxyController(peerStore, relay, jobQueue) {
 
     async orders(req, res) {
       try {
-        const peer = requirePeer(peerStore, req.query.host);
+        const peer = await requirePeer(peerStore, req.query.host);
         if (relay?.isOnline(peer.id)) {
           return res.json({ orders: [], mode: 'relay' });
         }
@@ -73,7 +78,7 @@ export default function createProxyController(peerStore, relay, jobQueue) {
 
     async cancel(req, res) {
       try {
-        const peer = requirePeer(peerStore, req.query.host);
+        const peer = await requirePeer(peerStore, req.query.host);
         if (relay?.isOnline(peer.id)) {
           return res.status(501).json({ error: 'Cancel via relay is not supported yet' });
         }
@@ -88,7 +93,7 @@ export default function createProxyController(peerStore, relay, jobQueue) {
     async print(req, res) {
       let tmpPath = null;
       try {
-        const peer = requirePeer(peerStore, req.query.host);
+        const peer = await requirePeer(peerStore, req.query.host);
         let body;
         let filename;
 
@@ -105,22 +110,35 @@ export default function createProxyController(peerStore, relay, jobQueue) {
           return res.status(400).json({ error: 'File upload required' });
         }
 
-        // Cloud path: queue for Agent pull (Render → office PC)
-        if (relay?.isOnline(peer.id) && jobQueue) {
-          const printer = String(req.query.printer || '').trim();
-          if (!printer) {
-            return res.status(400).json({ error: 'printer query parameter is required' });
-          }
-          const query = { ...req.query };
-          delete query.host;
-          const job = jobQueue.enqueue({
+        const printer = String(req.query.printer || '').trim();
+        if (!printer) {
+          return res.status(400).json({ error: 'printer query parameter is required' });
+        }
+
+        const query = { ...req.query };
+        delete query.host;
+
+        if (printJobStore) {
+          const job = await printJobStore.enqueue({
             peerId: peer.id,
             printer,
             filename,
             body,
             query,
           });
-          const finished = await jobQueue.waitFor(job.id, 180000);
+          const finished = await printJobStore.waitFor(job.id);
+          return res.status(finished.statusCode || 500).json(finished.body);
+        }
+
+        if (relay?.isOnline(peer.id) && jobQueue) {
+          const queued = jobQueue.enqueue({
+            peerId: peer.id,
+            printer,
+            filename,
+            body,
+            query,
+          });
+          const finished = await jobQueue.waitFor(queued.id, 35 * 60 * 1000);
           const result = finished.result || { success: false, error: 'No result' };
           const status = result.success ? 200 : 500;
           return res.status(status).json(result);

@@ -4,7 +4,7 @@ import http from 'http';
 import https from 'https';
 import { basicAuthHeader } from '../../shared/utils/auth.js';
 import { parsePrintSettings, settingsSummary, safeBasename } from '../../shared/utils/files.js';
-import { submitPrint } from './printService.js';
+import { submitPrintAndWait } from './printCompletion.js';
 import OrderStore from '../models/Order.js';
 
 function request(hubUrl, apiPath, { method = 'GET', pin = '', body = null, timeoutMs = 15000 } = {}) {
@@ -85,6 +85,14 @@ function downloadFile(hubUrl, apiPath, destPath, pin = '') {
   });
 }
 
+/** True when the Hub is an older deploy that does not expose /api/agent/config. */
+export function isMissingAgentConfigRoute(result) {
+  if (!result || (result.status !== 404 && result.status !== 405)) return false;
+  if (result.data?.error) return false;
+  const raw = String(result.data?.raw || '');
+  return !raw || /Cannot GET|Cannot POST|Not Found/i.test(raw);
+}
+
 /**
  * Office Agent dials out to cloud Hub (Render). Hub never needs to reach 192.168.x.x.
  */
@@ -99,12 +107,43 @@ export function startHubClient({
   orderStore,
   uploadDir,
   sumatraPath,
+  onSharedPrinterHosts,
 }) {
   const base = String(hubUrl || '').replace(/\/$/, '');
   if (!base) return () => {};
 
   let stopped = false;
+  let heartbeatRunning = false;
+  let lastConfigSync = 0;
+  let warnedMissingConfigRoute = false;
   const authPin = hubPin || pin || '';
+
+  async function syncSharedPrinterConfig() {
+    if (Date.now() - lastConfigSync < 15_000) return;
+    const result = await request(
+      base,
+      `/api/agent/config?peerId=${encodeURIComponent(peerId)}`,
+      { method: 'GET', pin: authPin }
+    );
+    if (isMissingAgentConfigRoute(result)) {
+      if (!warnedMissingConfigRoute) {
+        console.warn(
+          'Hub has no /api/agent/config route yet — continuing without shared printer host sync'
+        );
+        warnedMissingConfigRoute = true;
+      }
+      lastConfigSync = Date.now();
+      return;
+    }
+    if (!result.ok) {
+      throw new Error(result.data?.error || `Hub config HTTP ${result.status}`);
+    }
+    if (!Array.isArray(result.data?.sharedPrinterHosts)) {
+      throw new Error('Hub returned an invalid shared printer host configuration');
+    }
+    await onSharedPrinterHosts?.(result.data.sharedPrinterHosts);
+    lastConfigSync = Date.now();
+  }
 
   async function heartbeat() {
     const { printers, error } = printerCache.list();
@@ -123,6 +162,24 @@ export function startHubClient({
     });
   }
 
+  async function sendHeartbeat() {
+    if (heartbeatRunning) return;
+    heartbeatRunning = true;
+    try {
+      await heartbeat();
+    } finally {
+      heartbeatRunning = false;
+    }
+  }
+
+  const heartbeatTimer = setInterval(() => {
+    if (!stopped) {
+      sendHeartbeat().catch((err) => {
+        console.error('Hub heartbeat error:', err.message);
+      });
+    }
+  }, 15_000);
+
   async function processJob(job) {
     const filename = safeBasename(job.filename || 'document.bin');
     const tmpPath = path.join(
@@ -132,7 +189,7 @@ export function startHubClient({
     try {
       await downloadFile(base, `/api/agent/jobs/${job.id}/file`, tmpPath, authPin);
       const settings = parsePrintSettings(job.query || {});
-      const result = await submitPrint(tmpPath, job.printer, settings, { sumatraPath });
+      const result = await submitPrintAndWait(tmpPath, job.printer, settings, { sumatraPath });
       const entry = OrderStore.createEntry({
         filename,
         printer: job.printer,
@@ -194,7 +251,8 @@ export function startHubClient({
     console.log(`Hub relay enabled → ${base} (peer ${peerId || address})`);
     while (!stopped) {
       try {
-        await heartbeat();
+        await syncSharedPrinterConfig();
+        await sendHeartbeat();
         await pollOnce();
       } catch (err) {
         console.error('Hub relay error:', err.message);
@@ -208,5 +266,6 @@ export function startHubClient({
   loop().catch((err) => console.error('Hub relay stopped:', err.message));
   return () => {
     stopped = true;
+    clearInterval(heartbeatTimer);
   };
 }
