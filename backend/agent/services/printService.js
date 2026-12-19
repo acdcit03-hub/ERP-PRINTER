@@ -5,6 +5,7 @@ import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import { getExtension } from '../../shared/utils/files.js';
 import { renderPdfToPngFiles } from './pdfRenderer.js';
+import { clampZoom, needsExactPrintLayout } from './printLayout.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -211,6 +212,8 @@ async function printImageWithDotNet(filePath, printerName, settings) {
   const safeFile = String(filePath).replace(/'/g, "''");
   const safePrinter = String(printerName).replace(/'/g, "''");
   const copies = Math.max(1, Number(settings.copies) || 1);
+  const zoom = clampZoom(settings.zoom) / 100;
+  const scaleMode = settings.scale === 'actual' ? 'actual' : 'fit';
   const landscape =
     settings.orientation === 'landscape'
       ? '$true'
@@ -224,12 +227,16 @@ Add-Type -AssemblyName System.Drawing
 $printer = '${safePrinter}'
 $path = '${safeFile}'
 $copies = ${copies}
+$zoom = ${zoom}
+$scaleMode = '${scaleMode}'
 $landscape = ${landscape}
 
 $installed = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $printer }
 if (-not $installed) { throw "Printer not found: $printer" }
 
 $img = [System.Drawing.Image]::FromFile($path)
+$script:printZoom = $zoom
+$script:printScaleMode = $scaleMode
 try {
   for ($c = 1; $c -le $copies; $c++) {
     $doc = New-Object System.Drawing.Printing.PrintDocument
@@ -237,6 +244,8 @@ try {
     if (-not $doc.PrinterSettings.IsValid) { throw "Invalid printer: $printer" }
     if ($null -ne $landscape) {
       $doc.DefaultPageSettings.Landscape = $landscape
+    } else {
+      $doc.DefaultPageSettings.Landscape = $img.Width -gt $img.Height
     }
     $doc.DocumentName = [IO.Path]::GetFileName($path)
     $script:done = $false
@@ -245,7 +254,20 @@ try {
       param($sender, $e)
       try {
         $bounds = $e.MarginBounds
-        $e.Graphics.DrawImage($img, $bounds)
+        if ($script:printScaleMode -eq 'actual') {
+          $dpiX = if ($img.HorizontalResolution -gt 1) { $img.HorizontalResolution } else { 96 }
+          $dpiY = if ($img.VerticalResolution -gt 1) { $img.VerticalResolution } else { 96 }
+          $width = [int][Math]::Round(($img.Width / $dpiX) * 100.0 * $script:printZoom)
+          $height = [int][Math]::Round(($img.Height / $dpiY) * 100.0 * $script:printZoom)
+        } else {
+          $fit = [Math]::Min($bounds.Width / [double]$img.Width, $bounds.Height / [double]$img.Height)
+          $width = [int][Math]::Round($img.Width * $fit * $script:printZoom)
+          $height = [int][Math]::Round($img.Height * $fit * $script:printZoom)
+        }
+        $x = $bounds.Left + [int](($bounds.Width - $width) / 2)
+        $y = $bounds.Top + [int](($bounds.Height - $height) / 2)
+        $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $e.Graphics.DrawImage($img, $x, $y, $width, $height)
         $e.HasMorePages = $false
       } catch {
         $script:printError = $_.Exception.Message
@@ -291,6 +313,8 @@ async function printPdfWithDotNet(filePath, printerName, settings) {
         orientation: settings.orientation,
         paper: settings.paper,
         collate: settings.collate,
+        scale: settings.scale === 'actual' ? 'actual' : 'fit',
+        zoom: clampZoom(settings.zoom) / 100,
       }),
       'utf8'
     ).toString('base64');
@@ -340,11 +364,20 @@ $doc.add_PrintPage({
     }
 
     $bounds = $e.MarginBounds
-    $scale = [Math]::Min($bounds.Width / $image.Width, $bounds.Height / $image.Height)
-    $width = [int][Math]::Round($image.Width * $scale)
-    $height = [int][Math]::Round($image.Height * $scale)
+    $zoom = [double]$config.zoom
+    if ([string]$config.scale -eq 'actual') {
+      $dpiX = if ($image.HorizontalResolution -gt 1) { $image.HorizontalResolution } else { 96 }
+      $dpiY = if ($image.VerticalResolution -gt 1) { $image.VerticalResolution } else { 96 }
+      $width = [int][Math]::Round(($image.Width / $dpiX) * 100.0 * $zoom)
+      $height = [int][Math]::Round(($image.Height / $dpiY) * 100.0 * $zoom)
+    } else {
+      $fit = [Math]::Min($bounds.Width / [double]$image.Width, $bounds.Height / [double]$image.Height)
+      $width = [int][Math]::Round($image.Width * $fit * $zoom)
+      $height = [int][Math]::Round($image.Height * $fit * $zoom)
+    }
     $x = $bounds.Left + [int](($bounds.Width - $width) / 2)
     $y = $bounds.Top + [int](($bounds.Height - $height) / 2)
+    $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
     $e.Graphics.DrawImage($image, $x, $y, $width, $height)
   } catch {
     $script:printError = $_.Exception.Message
@@ -396,6 +429,11 @@ async function printWithPrintToVerb(filePath, printerName) {
 
 async function printPdf(filePath, printerName, settings, sumatraPath) {
   const errors = [];
+  const exactLayout = needsExactPrintLayout(settings);
+
+  if (exactLayout) {
+    return printPdfWithDotNet(filePath, printerName, settings);
+  }
 
   try {
     return await printWithSumatra(filePath, printerName, settings, sumatraPath);
@@ -447,6 +485,10 @@ async function printImage(filePath, printerName, settings, sumatraPath) {
   } catch (err) {
     errors.push(`Drawing: ${err.message}`);
     console.warn('System.Drawing print failed:', err.message);
+  }
+
+  if (needsExactPrintLayout(settings)) {
+    throw new Error(`Image print failed: ${errors.join(' | ')}`);
   }
 
   // Sumatra can also print many image formats to a named printer
@@ -524,6 +566,7 @@ async function printCups(filePath, printerName, settings) {
   if (settings.range) args.push('-o', `page-ranges=${settings.range}`);
   if (settings.nup > 1) args.push('-o', `number-up=${settings.nup}`);
   if (settings.scale === 'fit') args.push('-o', 'fit-to-page');
+  if (clampZoom(settings.zoom) !== 100) args.push('-o', `scaling=${clampZoom(settings.zoom)}`);
   if (settings.collate) args.push('-o', 'Collate=True');
 
   args.push(filePath);

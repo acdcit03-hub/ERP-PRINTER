@@ -106,6 +106,7 @@ export function settingsSummary(settings) {
     `orientation=${settings.orientation}`,
     `nup=${settings.nup}`,
     `scale=${settings.scale}`,
+    `zoom=${settings.zoom}`,
     `quality=${settings.quality}`,
     settings.paper ? `paper=${settings.paper}` : null,
     settings.range ? `range=${settings.range}` : null,

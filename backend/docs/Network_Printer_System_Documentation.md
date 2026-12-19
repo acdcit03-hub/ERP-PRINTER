@@ -325,7 +325,7 @@ must be able to handle the file.
 | `range` | e.g. `1-3,5` |
 | `nup` | 1–16 |
 | `scale` | `fit`, `actual`, `custom` |
-| `zoom` | 10–400 |
+| `zoom` | 10–400. Print size matches the dashboard preview: the fitted or actual image is scaled by this percentage and centered on the page |
 | `quality` | `draft`, `normal`, `high` |
 | `extra` | optional JSON string |
 
@@ -342,7 +342,7 @@ must be able to handle the file.
 **Windows**
 
 - **PDF:** SumatraPDF (`-print-to`) → bundled PDF.js renderer and Windows printer APIs → Adobe `/t` → Foxit `/t` → PrintTo verb
-- **Images:** .NET `System.Drawing` to the **selected printer** → Sumatra → PrintTo
+- **Images:** .NET `System.Drawing` to the **selected printer**, using the same Scale and Zoom % shown in the dashboard preview → Sumatra → PrintTo
 - **Other types:** PrintTo verb to the selected printer
 - Temp upload files are kept briefly (~2 minutes) so print apps can read them
 - The bundled PDF.js renderer prints PDFs even when no external PDF reader is installed
