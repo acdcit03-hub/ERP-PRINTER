@@ -183,7 +183,7 @@ Dashboard: `http://localhost:4000` (or default `http://localhost:8000`)
 |----------|---------|---------|
 | `PRINT_PORT` | `8000` | Hub listen port |
 | `PRINT_AGENT_PORT` | `8001` | Default Agent port for scan/normalize |
-| `DATABASE_URL` | optional | Render PostgreSQL connection string; preferred on Render |
+| `DATABASE_URL` | optional | Render PostgreSQL connection string; preferred on Render. Hosted URLs connect with SSL |
 | `DB_HOST` | local fallback | PostgreSQL server hostname |
 | `DB_PORT` | local fallback | PostgreSQL port (defaults to `5432`) |
 | `DB_NAME` | local fallback | PostgreSQL database name |

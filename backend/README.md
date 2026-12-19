@@ -34,9 +34,9 @@ Windows account. Remote printer management and printer-sharing firewall rules
 must also be enabled on each printer PC.
 For local PostgreSQL, configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and
 `DB_PASSWORD` in `.env`. On Render, set `DATABASE_URL` to the PostgreSQL
-connection string in the Hub service environment. If `peers.json` exists at
-first startup, its Agents and shared printer PCs are migrated to empty database
-tables.
+connection string in the Hub service environment. Hosted Render connections use
+SSL automatically. If `peers.json` exists at first startup, its Agents and
+shared printer PCs are migrated to empty database tables.
 
 PDF jobs can be printed by the Windows Agent using the bundled PDF.js renderer
 and native Windows printer APIs; SumatraPDF remains an optional higher-fidelity

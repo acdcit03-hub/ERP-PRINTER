@@ -9,6 +9,7 @@ import PrintJobStore from './models/PrintJobStore.js';
 import PrintJobProcessor from './services/printJobProcessor.js';
 import { uploadDir } from '../shared/utils/files.js';
 import { envString, envNumber } from '../shared/utils/envConfig.js';
+import { getDatabaseConfig } from '../shared/utils/database.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.join(__dirname, '..');
@@ -28,26 +29,7 @@ const config = {
   pin: envString('PRINT_PIN', ''),
 };
 
-const databaseUrl = envString('DATABASE_URL', '');
-const databaseConfig = databaseUrl
-  ? { connectionString: databaseUrl }
-  : {
-      host: envString('DB_HOST', ''),
-      port: envNumber('DB_PORT', 5432),
-      database: envString('DB_NAME', ''),
-      user: envString('DB_USER', ''),
-      password: process.env.DB_PASSWORD || '',
-    };
-
-if (
-  !databaseUrl &&
-  (!databaseConfig.host || !databaseConfig.database || !databaseConfig.user)
-) {
-  throw new Error(
-    'Set DATABASE_URL or configure DB_HOST, DB_NAME, and DB_USER for PostgreSQL'
-  );
-}
-
+const databaseConfig = getDatabaseConfig();
 const pool = new Pool(databaseConfig);
 const peerStore = new PeerStore(pool, { agentPort: config.agentPort });
 const relay = new AgentRelay();
